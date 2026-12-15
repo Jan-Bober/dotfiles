@@ -31,9 +31,21 @@ APP_KEYS=(
   "zsh_core"
   "neovim"
   "htop"
+  "btop"
+  "kitty"
+  "zathura"
+  "tailscale"
   "fastfetch"
   "neofetch"
   "vlc"
+  "obs"
+  "discord"
+  "steam"
+  "gimp"
+  "libreoffice"
+  "localsend"
+  "zapzap"
+  "signal"
   "spotify"
   "zen_browser"
   "fzf"
@@ -54,9 +66,21 @@ declare -A APP_LABELS=(
   ["zsh_core"]="Zsh + Git + GNU Stow + Curl + Unzip (Core)"
   ["neovim"]="Neovim (Text editor)"
   ["htop"]="htop (Interactive process viewer)"
+  ["btop"]="btop / btop++ (System & GPU monitor)"
+  ["kitty"]="Kitty (GPU-accelerated terminal)"
+  ["zathura"]="Zathura (Minimalist vim-like PDF viewer)"
+  ["tailscale"]="Tailscale (Mesh VPN & remote access)"
   ["fastfetch"]="fastfetch (Fast system info tool)"
   ["neofetch"]="neofetch (Classic system info tool)"
   ["vlc"]="VLC (Media player - Desktop)"
+  ["obs"]="OBS Studio (Streaming & recording - Desktop)"
+  ["discord"]="Discord (Chat & voice - Desktop)"
+  ["steam"]="Steam (Gaming platform - Desktop)"
+  ["gimp"]="GIMP (Image editor - Desktop)"
+  ["libreoffice"]="LibreOffice (Office suite - Desktop)"
+  ["localsend"]="LocalSend (Cross-platform LAN file sharing)"
+  ["zapzap"]="ZapZap (WhatsApp desktop client - Desktop)"
+  ["signal"]="Signal (Encrypted messenger - Desktop)"
   ["spotify"]="Spotify (Music client - Desktop)"
   ["zen_browser"]="Zen Browser (Firefox-based browser - Desktop)"
   ["fzf"]="fzf (Fuzzy finder)"
@@ -78,9 +102,21 @@ declare -A APP_SELECTED=(
   ["zsh_core"]=1
   ["neovim"]=1
   ["htop"]=1
+  ["btop"]=1
+  ["kitty"]=1
+  ["zathura"]=1
+  ["tailscale"]=1
   ["fastfetch"]=1
   ["neofetch"]=0
   ["vlc"]=1
+  ["obs"]=1
+  ["discord"]=1
+  ["steam"]=1
+  ["gimp"]=1
+  ["libreoffice"]=1
+  ["localsend"]=1
+  ["zapzap"]=1
+  ["signal"]=1
   ["spotify"]=1
   ["zen_browser"]=1
   ["fzf"]=1
@@ -129,7 +165,7 @@ choose_apps() {
 
     local choices
     if choices=$("$tui_tool" --title "Dotfiles & App Installer" \
-      --checklist "Use SPACE to toggle apps, ENTER to confirm:" 24 78 16 \
+      --checklist "Use SPACE to toggle apps, ENTER to confirm:" 28 84 20 \
       "${checklist_args[@]}" 3>&1 1>&2 2>&3); then
       for key in "${APP_KEYS[@]}"; do
         APP_SELECTED["$key"]=0
@@ -199,16 +235,20 @@ choose_apps() {
 }
 
 # ------------------------------------------------------------------------------
-# Helpers: Fallbacks, Flatpak & Desktop Apps (Spotify, Zen Browser)
+# Helpers: Flatpak Guarantee, Native Installers & Fallbacks
 # ------------------------------------------------------------------------------
 ensure_flatpak() {
+  is_termux && return 1
+  [[ "$(uname -s)" == "Darwin" ]] && return 1
+
   if ! command -v flatpak >/dev/null 2>&1; then
-    if command -v apt-get >/dev/null 2>&1; then
+    log "Installing Flatpak..."
+    if command -v pacman >/dev/null 2>&1; then
+      $SUDO pacman -S --needed --noconfirm flatpak
+    elif command -v apt-get >/dev/null 2>&1; then
       $SUDO apt-get install -y flatpak
     elif command -v dnf >/dev/null 2>&1; then
       $SUDO dnf install -y flatpak
-    elif command -v pacman >/dev/null 2>&1; then
-      $SUDO pacman -S --needed --noconfirm flatpak
     elif command -v zypper >/dev/null 2>&1; then
       $SUDO zypper install -y flatpak
     elif command -v apk >/dev/null 2>&1; then
@@ -217,6 +257,7 @@ ensure_flatpak() {
       $SUDO xbps-install -Sy flatpak
     fi
   fi
+
   if command -v flatpak >/dev/null 2>&1; then
     flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
     return 0
@@ -261,35 +302,166 @@ install_fastfetch_fallback() {
   fi
 }
 
-install_desktop_apps() {
-  # GUI desktop apps do not apply to headless Termux
-  if is_termux; then
-    if [[ "${APP_SELECTED[vlc]}" -eq 1 || "${APP_SELECTED[spotify]}" -eq 1 || "${APP_SELECTED[zen_browser]}" -eq 1 ]]; then
-      warn "Skipping GUI desktop apps (VLC, Spotify, Zen Browser) on Termux."
+install_tailscale() {
+  [[ "${APP_SELECTED[tailscale]}" -eq 1 ]] || return 0
+  is_termux && return 0
+
+  if ! command -v tailscale >/dev/null 2>&1; then
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+      brew install --cask tailscale
+      return 0
+    elif command -v pacman >/dev/null 2>&1; then
+      log "Installing Tailscale via pacman..."
+      $SUDO pacman -S --needed --noconfirm tailscale
+    elif command -v dnf >/dev/null 2>&1; then
+      log "Installing Tailscale via dnf..."
+      $SUDO dnf install -y tailscale
+    else
+      log "Installing Tailscale via official Linux script..."
+      curl -fsSL https://tailscale.com/install.sh | sh
     fi
+  fi
+
+  if command -v systemctl >/dev/null 2>&1; then
+    $SUDO systemctl enable --now tailscaled >/dev/null 2>&1 || true
+  fi
+}
+
+install_discord_deb() {
+  command -v discord >/dev/null 2>&1 && return 0
+  [[ "$(uname -m)" != "x86_64" ]] && return 1
+  log "Installing Discord via official .deb package..."
+  local tmp_deb
+  tmp_deb="$(mktemp --suffix=.deb)"
+  curl -fL "https://discord.com/api/download?platform=linux&format=deb" -o "$tmp_deb"
+  $SUDO apt-get install -y "$tmp_deb" || $SUDO apt-get -f install -y
+  rm -f "$tmp_deb"
+}
+
+install_signal_apt() {
+  command -v signal-desktop >/dev/null 2>&1 && return 0
+  [[ "$(uname -m)" != "x86_64" ]] && return 1
+  log "Adding official Signal APT repository..."
+  curl -fsSL https://updates.signal.org/desktop/apt/keys.asc | $SUDO gpg --dearmor --yes -o /usr/share/keyrings/signal-desktop-keyring.gpg
+  printf 'deb [arch=amd64 signed-by=/usr/share/keyrings/signal-desktop-keyring.gpg] https://updates.signal.org/desktop/apt xenial main\n' \
+    | $SUDO tee /etc/apt/sources.list.d/signal-xenial.list >/dev/null
+  $SUDO apt-get update && $SUDO apt-get install -y signal-desktop
+}
+
+install_localsend_deb() {
+  command -v localsend_app >/dev/null 2>&1 && return 0
+  local arch deb_arch
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64)  deb_arch="x86-64" ;;
+    aarch64) deb_arch="arm-64" ;;
+    *) return 1 ;;
+  esac
+  log "Installing LocalSend from official GitHub release (.deb)..."
+  local url tmp_deb
+  url="$(curl -fsSL https://api.github.com/repos/localsend/localsend/releases/latest \
+    | grep -oE "https://[^\"]+-linux-${deb_arch}\.deb" | head -n 1 || true)"
+  [[ -z "$url" ]] && return 1
+  tmp_deb="$(mktemp --suffix=.deb)"
+  curl -fL "$url" -o "$tmp_deb"
+  $SUDO apt-get install -y "$tmp_deb" || $SUDO apt-get -f install -y
+  rm -f "$tmp_deb"
+}
+
+install_zapzap_appimage() {
+  local bin_path="$HOME/.local/bin/zapzap"
+  [[ -x "$bin_path" ]] && return 0
+  [[ "$(uname -m)" != "x86_64" ]] && return 1
+  log "Installing ZapZap AppImage to ~/.local/bin/zapzap..."
+  mkdir -p "$HOME/.local/bin"
+  local url
+  url="$(curl -fsSL https://api.github.com/repos/rafatosta/zapzap/releases/latest \
+    | grep -oE 'https://[^"]+-x86_64\.AppImage' | head -n 1 || true)"
+  if [[ -n "$url" ]]; then
+    curl -fL "$url" -o "$bin_path"
+    chmod +x "$bin_path"
+    return 0
+  fi
+  return 1
+}
+
+install_desktop_apps() {
+  if is_termux; then
+    warn "Skipping GUI desktop apps on Termux."
     return 0
   fi
 
   # macOS via Homebrew Cask
   if [[ "$(uname -s)" == "Darwin" ]]; then
     [[ "${APP_SELECTED[vlc]}" -eq 1 ]]         && brew install --cask vlc
+    [[ "${APP_SELECTED[obs]}" -eq 1 ]]         && brew install --cask obs
+    [[ "${APP_SELECTED[discord]}" -eq 1 ]]     && brew install --cask discord
+    [[ "${APP_SELECTED[steam]}" -eq 1 ]]       && brew install --cask steam
+    [[ "${APP_SELECTED[gimp]}" -eq 1 ]]        && brew install --cask gimp
+    [[ "${APP_SELECTED[libreoffice]}" -eq 1 ]] && brew install --cask libreoffice
+    [[ "${APP_SELECTED[localsend]}" -eq 1 ]]   && brew install --cask localsend
+    [[ "${APP_SELECTED[signal]}" -eq 1 ]]      && brew install --cask signal
     [[ "${APP_SELECTED[spotify]}" -eq 1 ]]     && brew install --cask spotify
     [[ "${APP_SELECTED[zen_browser]}" -eq 1 ]] && brew install --cask zen-browser
     return 0
   fi
 
-  # Arch Linux (AUR helper if present, otherwise Flatpak)
+  # Arch Linux (pacman + AUR helper first; Flatpak only as fallback)
   if command -v pacman >/dev/null 2>&1; then
     local aur_helper=""
     command -v yay >/dev/null 2>&1 && aur_helper="yay"
     command -v paru >/dev/null 2>&1 && aur_helper="paru"
 
+    local repo_pkgs=()
+    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]         && repo_pkgs+=(vlc)
+    [[ "${APP_SELECTED[obs]}" -eq 1 ]]         && repo_pkgs+=(obs-studio)
+    [[ "${APP_SELECTED[steam]}" -eq 1 ]]       && repo_pkgs+=(steam)
+    [[ "${APP_SELECTED[gimp]}" -eq 1 ]]        && repo_pkgs+=(gimp)
+    [[ "${APP_SELECTED[libreoffice]}" -eq 1 ]] && repo_pkgs+=(libreoffice-fresh)
+    if [[ ${#repo_pkgs[@]} -gt 0 ]]; then
+      $SUDO pacman -S --needed --noconfirm "${repo_pkgs[@]}"
+    fi
+
+    if [[ "${APP_SELECTED[discord]}" -eq 1 ]]; then
+      if pacman -Si discord >/dev/null 2>&1; then
+        $SUDO pacman -S --needed --noconfirm discord
+      elif [[ -n "$aur_helper" ]]; then
+        "$aur_helper" -S --needed --noconfirm discord
+      elif ensure_flatpak; then
+        flatpak install -y --user flathub com.discordapp.Discord
+      fi
+    fi
+
+    if [[ "${APP_SELECTED[signal]}" -eq 1 ]]; then
+      if pacman -Si signal-desktop >/dev/null 2>&1; then
+        $SUDO pacman -S --needed --noconfirm signal-desktop
+      elif [[ -n "$aur_helper" ]]; then
+        "$aur_helper" -S --needed --noconfirm signal-desktop
+      elif ensure_flatpak; then
+        flatpak install -y --user flathub org.signal.Signal
+      fi
+    fi
+
+    if [[ "${APP_SELECTED[localsend]}" -eq 1 ]]; then
+      if [[ -n "$aur_helper" ]]; then
+        "$aur_helper" -S --needed --noconfirm localsend-bin || "$aur_helper" -S --needed --noconfirm localsend
+      elif ensure_flatpak; then
+        flatpak install -y --user flathub org.localsend.localsend_app
+      fi
+    fi
+
+    if [[ "${APP_SELECTED[zapzap]}" -eq 1 ]]; then
+      if [[ -n "$aur_helper" ]]; then
+        "$aur_helper" -S --needed --noconfirm zapzap-bin || "$aur_helper" -S --needed --noconfirm zapzap
+      elif ! install_zapzap_appimage && ensure_flatpak; then
+        flatpak install -y --user flathub com.rtosta.zapzap
+      fi
+    fi
+
     if [[ "${APP_SELECTED[spotify]}" -eq 1 ]]; then
       if [[ -n "$aur_helper" ]]; then
-        log "Installing Spotify via $aur_helper..."
         "$aur_helper" -S --needed --noconfirm spotify
       elif pacman -Si spotify-launcher >/dev/null 2>&1; then
-        log "Installing spotify-launcher via pacman..."
         $SUDO pacman -S --needed --noconfirm spotify-launcher
       elif ensure_flatpak; then
         flatpak install -y --user flathub com.spotify.Client
@@ -298,38 +470,146 @@ install_desktop_apps() {
 
     if [[ "${APP_SELECTED[zen_browser]}" -eq 1 ]]; then
       if [[ -n "$aur_helper" ]]; then
-        log "Installing Zen Browser via $aur_helper..."
         "$aur_helper" -S --needed --noconfirm zen-browser-bin
-      elif ensure_flatpak; then
-        flatpak install -y --user flathub app.zen_browser.zen
+      else
+        log "Installing Zen Browser via official Linux installer..."
+        curl -fsSL https://github.com/zen-browser/updates-server/raw/refs/heads/main/install.sh | bash
       fi
     fi
     return 0
   fi
 
-  # Other Linux distros (Ubuntu, Debian, Fedora, openSUSE, Alpine, Void, Gentoo)
-  if [[ "${APP_SELECTED[spotify]}" -eq 1 ]]; then
-    if command -v apt-get >/dev/null 2>&1 && ! command -v flatpak >/dev/null 2>&1; then
+  # Debian / Ubuntu / Pop!_OS (APT & official .debs first; Flatpak only if no native path)
+  if command -v apt-get >/dev/null 2>&1; then
+    local apt_pkgs=()
+    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]         && apt_pkgs+=(vlc)
+    [[ "${APP_SELECTED[obs]}" -eq 1 ]]         && apt_pkgs+=(obs-studio)
+    [[ "${APP_SELECTED[steam]}" -eq 1 ]]       && apt_pkgs+=(steam)
+    [[ "${APP_SELECTED[gimp]}" -eq 1 ]]        && apt_pkgs+=(gimp)
+    [[ "${APP_SELECTED[libreoffice]}" -eq 1 ]] && apt_pkgs+=(libreoffice)
+    if [[ ${#apt_pkgs[@]} -gt 0 ]]; then
+      $SUDO apt-get install -y "${apt_pkgs[@]}" || warn "Some APT desktop packages may need multiverse/universe enabled."
+    fi
+
+    if [[ "${APP_SELECTED[discord]}" -eq 1 ]]; then
+      install_discord_deb || {
+        ensure_flatpak && flatpak install -y --user flathub com.discordapp.Discord
+      }
+    fi
+
+    if [[ "${APP_SELECTED[signal]}" -eq 1 ]]; then
+      install_signal_apt || {
+        ensure_flatpak && flatpak install -y --user flathub org.signal.Signal
+      }
+    fi
+
+    if [[ "${APP_SELECTED[localsend]}" -eq 1 ]]; then
+      install_localsend_deb || {
+        ensure_flatpak && flatpak install -y --user flathub org.localsend.localsend_app
+      }
+    fi
+
+    if [[ "${APP_SELECTED[zapzap]}" -eq 1 ]]; then
+      install_zapzap_appimage || {
+        ensure_flatpak && flatpak install -y --user flathub com.rtosta.zapzap
+      }
+    fi
+
+    if [[ "${APP_SELECTED[spotify]}" -eq 1 ]]; then
       log "Adding official Spotify APT repository..."
       curl -fsSL https://download.spotify.com/debian/pubkey_C85668DF69375001.gpg | $SUDO gpg --dearmor --yes -o /etc/apt/trusted.gpg.d/spotify.gpg
       echo "deb https://repository.spotify.com stable non-free" | $SUDO tee /etc/apt/sources.list.d/spotify.list >/dev/null
-      $SUDO apt-get update && $SUDO apt-get install -y spotify-client
-    elif ensure_flatpak; then
-      log "Installing Spotify via Flathub..."
-      flatpak install -y --user flathub com.spotify.Client
-    else
-      warn "Could not install Spotify automatically (install Flatpak or Snap)."
+      $SUDO apt-get update && $SUDO apt-get install -y spotify-client || {
+        ensure_flatpak && flatpak install -y --user flathub com.spotify.Client
+      }
     fi
-  fi
 
-  if [[ "${APP_SELECTED[zen_browser]}" -eq 1 ]]; then
-    if ensure_flatpak; then
-      log "Installing Zen Browser via Flathub..."
-      flatpak install -y --user flathub app.zen_browser.zen
-    else
-      log "Installing Zen Browser via official Linux tarball script..."
+    if [[ "${APP_SELECTED[zen_browser]}" -eq 1 ]]; then
+      log "Installing Zen Browser via official Linux installer..."
       curl -fsSL https://github.com/zen-browser/updates-server/raw/refs/heads/main/install.sh | bash
     fi
+    return 0
+  fi
+
+  # Fedora / RHEL / openSUSE / Alpine / Void / Gentoo (native packages first)
+  if command -v dnf >/dev/null 2>&1; then
+    local dnf_pkgs=()
+    [[ "${APP_SELECTED[gimp]}" -eq 1 ]]        && dnf_pkgs+=(gimp)
+    [[ "${APP_SELECTED[libreoffice]}" -eq 1 ]] && dnf_pkgs+=(libreoffice)
+    [[ ${#dnf_pkgs[@]} -gt 0 ]] && $SUDO dnf install -y "${dnf_pkgs[@]}"
+
+    if [[ "${APP_SELECTED[vlc]}" -eq 1 ]]; then
+      if dnf info vlc >/dev/null 2>&1; then $SUDO dnf install -y vlc
+      elif ensure_flatpak; then flatpak install -y --user flathub org.videolan.VLC; fi
+    fi
+    if [[ "${APP_SELECTED[obs]}" -eq 1 ]]; then
+      if dnf info obs-studio >/dev/null 2>&1; then $SUDO dnf install -y obs-studio
+      elif ensure_flatpak; then flatpak install -y --user flathub com.obsproject.Studio; fi
+    fi
+    if [[ "${APP_SELECTED[steam]}" -eq 1 ]]; then
+      if dnf info steam >/dev/null 2>&1; then $SUDO dnf install -y steam
+      elif ensure_flatpak; then flatpak install -y --user flathub com.valvesoftware.Steam; fi
+    fi
+    if [[ "${APP_SELECTED[discord]}" -eq 1 ]] && ensure_flatpak; then
+      flatpak install -y --user flathub com.discordapp.Discord
+    fi
+    if [[ "${APP_SELECTED[signal]}" -eq 1 ]] && ensure_flatpak; then
+      flatpak install -y --user flathub org.signal.Signal
+    fi
+    if [[ "${APP_SELECTED[localsend]}" -eq 1 ]] && ensure_flatpak; then
+      flatpak install -y --user flathub org.localsend.localsend_app
+    fi
+    if [[ "${APP_SELECTED[zapzap]}" -eq 1 ]]; then
+      install_zapzap_appimage || { ensure_flatpak && flatpak install -y --user flathub com.rtosta.zapzap; }
+    fi
+    if [[ "${APP_SELECTED[spotify]}" -eq 1 ]] && ensure_flatpak; then
+      flatpak install -y --user flathub com.spotify.Client
+    fi
+    if [[ "${APP_SELECTED[zen_browser]}" -eq 1 ]]; then
+      curl -fsSL https://github.com/zen-browser/updates-server/raw/refs/heads/main/install.sh | bash
+    fi
+    return 0
+  fi
+
+  if command -v zypper >/dev/null 2>&1; then
+    local z_pkgs=()
+    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]         && z_pkgs+=(vlc)
+    [[ "${APP_SELECTED[obs]}" -eq 1 ]]         && z_pkgs+=(obs-studio)
+    [[ "${APP_SELECTED[gimp]}" -eq 1 ]]        && z_pkgs+=(gimp)
+    [[ "${APP_SELECTED[libreoffice]}" -eq 1 ]] && z_pkgs+=(libreoffice)
+    [[ ${#z_pkgs[@]} -gt 0 ]] && $SUDO zypper install -y "${z_pkgs[@]}"
+    [[ "${APP_SELECTED[zen_browser]}" -eq 1 ]] && curl -fsSL https://github.com/zen-browser/updates-server/raw/refs/heads/main/install.sh | bash
+    return 0
+  fi
+
+  if command -v apk >/dev/null 2>&1; then
+    local a_pkgs=()
+    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]         && a_pkgs+=(vlc)
+    [[ "${APP_SELECTED[obs]}" -eq 1 ]]         && a_pkgs+=(obs-studio)
+    [[ "${APP_SELECTED[gimp]}" -eq 1 ]]        && a_pkgs+=(gimp)
+    [[ "${APP_SELECTED[libreoffice]}" -eq 1 ]] && a_pkgs+=(libreoffice)
+    [[ ${#a_pkgs[@]} -gt 0 ]] && $SUDO apk add --no-cache "${a_pkgs[@]}"
+    return 0
+  fi
+
+  if command -v xbps-install >/dev/null 2>&1; then
+    local x_pkgs=()
+    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]         && x_pkgs+=(vlc)
+    [[ "${APP_SELECTED[obs]}" -eq 1 ]]         && x_pkgs+=(obs-studio)
+    [[ "${APP_SELECTED[gimp]}" -eq 1 ]]        && x_pkgs+=(gimp)
+    [[ "${APP_SELECTED[libreoffice]}" -eq 1 ]] && x_pkgs+=(libreoffice)
+    [[ ${#x_pkgs[@]} -gt 0 ]] && $SUDO xbps-install -S "${x_pkgs[@]}"
+    return 0
+  fi
+
+  if command -v emerge >/dev/null 2>&1; then
+    local g_pkgs=()
+    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]         && g_pkgs+=(media-video/vlc)
+    [[ "${APP_SELECTED[obs]}" -eq 1 ]]         && g_pkgs+=(media-video/obs-studio)
+    [[ "${APP_SELECTED[gimp]}" -eq 1 ]]        && g_pkgs+=(media-gfx/gimp)
+    [[ "${APP_SELECTED[libreoffice]}" -eq 1 ]] && g_pkgs+=(app-office/libreoffice)
+    [[ ${#g_pkgs[@]} -gt 0 ]] && $SUDO emerge --ask=n "${g_pkgs[@]}"
+    return 0
   fi
 }
 
@@ -379,6 +659,7 @@ install_packages() {
     [[ "${APP_SELECTED[zsh_core]}" -eq 1 ]]  && pkgs+=(zsh git stow curl unzip termux-tools)
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(htop)
+    [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -407,6 +688,9 @@ install_packages() {
     [[ "${APP_SELECTED[zsh_core]}" -eq 1 ]]  && pkgs+=(zsh git stow curl unzip)
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(htop)
+    [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
+    [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(--cask kitty)
+    [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -439,9 +723,11 @@ install_packages() {
     [[ "${APP_SELECTED[zsh_core]}" -eq 1 ]]  && pkgs+=(zsh git stow curl unzip)
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(htop)
+    [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
+    [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
+    [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
-    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]       && pkgs+=(vlc)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
     [[ "${APP_SELECTED[eza]}" -eq 1 ]]       && pkgs+=(eza)
     [[ "${APP_SELECTED[bat]}" -eq 1 ]]       && pkgs+=(bat)
@@ -457,15 +743,17 @@ install_packages() {
     return 0
   fi
 
-  # Ubuntu & Debian derivatives
+  # Ubuntu & Debian derivatives (Pop!_OS)
   if command -v apt-get >/dev/null 2>&1; then
     log "Detected Debian/Ubuntu-based distro ($distro_id)"
     $SUDO apt-get update
     [[ "${APP_SELECTED[zsh_core]}" -eq 1 ]]  && pkgs+=(zsh git stow curl unzip fontconfig gpg)
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(htop)
+    [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
+    [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
+    [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-poppler)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
-    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]       && pkgs+=(vlc)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
     [[ "${APP_SELECTED[bat]}" -eq 1 ]]       && pkgs+=(bat)
     [[ "${APP_SELECTED[fd]}" -eq 1 ]]        && pkgs+=(fd-find)
@@ -509,6 +797,9 @@ install_packages() {
     [[ "${APP_SELECTED[zsh_core]}" -eq 1 ]]  && pkgs+=(zsh git stow curl unzip fontconfig)
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(htop)
+    [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
+    [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
+    [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-poppler)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -520,15 +811,6 @@ install_packages() {
 
     if [[ ${#pkgs[@]} -gt 0 ]]; then
       $SUDO dnf install -y "${pkgs[@]}"
-    fi
-
-    # VLC on Fedora (RPM Fusion if enabled, else Flathub)
-    if [[ "${APP_SELECTED[vlc]}" -eq 1 ]]; then
-      if dnf info vlc >/dev/null 2>&1; then
-        $SUDO dnf install -y vlc
-      elif ensure_flatpak; then
-        flatpak install -y --user flathub org.videolan.VLC
-      fi
     fi
 
     if [[ "${APP_SELECTED[eza]}" -eq 1 ]]; then
@@ -555,9 +837,11 @@ install_packages() {
     [[ "${APP_SELECTED[zsh_core]}" -eq 1 ]]  && pkgs+=(zsh git stow curl unzip fontconfig)
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(htop)
+    [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
+    [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
+    [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-plugin-pdf-mupdf)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
-    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]       && pkgs+=(vlc)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
     [[ "${APP_SELECTED[eza]}" -eq 1 ]]       && pkgs+=(eza)
     [[ "${APP_SELECTED[bat]}" -eq 1 ]]       && pkgs+=(bat)
@@ -580,9 +864,11 @@ install_packages() {
     [[ "${APP_SELECTED[zsh_core]}" -eq 1 ]]  && pkgs+=(zsh git stow curl unzip fontconfig)
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(htop)
+    [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
+    [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
+    [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
-    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]       && pkgs+=(vlc)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
     [[ "${APP_SELECTED[eza]}" -eq 1 ]]       && pkgs+=(eza)
     [[ "${APP_SELECTED[bat]}" -eq 1 ]]       && pkgs+=(bat)
@@ -605,9 +891,11 @@ install_packages() {
     [[ "${APP_SELECTED[zsh_core]}" -eq 1 ]]  && pkgs+=(zsh git stow curl unzip fontconfig)
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(htop)
+    [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
+    [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
+    [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
-    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]       && pkgs+=(vlc)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
     [[ "${APP_SELECTED[eza]}" -eq 1 ]]       && pkgs+=(eza)
     [[ "${APP_SELECTED[bat]}" -eq 1 ]]       && pkgs+=(bat)
@@ -629,9 +917,11 @@ install_packages() {
     [[ "${APP_SELECTED[zsh_core]}" -eq 1 ]]  && pkgs+=(app-shells/zsh dev-vcs/git app-admin/stow net-misc/curl app-arch/unzip)
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(app-editors/neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(sys-process/htop)
+    [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(sys-process/btop)
+    [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(x11-terms/kitty)
+    [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(app-text/zathura app-text/zathura-pdf-mupdf)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(app-misc/fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(app-misc/neofetch)
-    [[ "${APP_SELECTED[vlc]}" -eq 1 ]]       && pkgs+=(media-video/vlc)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(app-shells/fzf)
     [[ "${APP_SELECTED[eza]}" -eq 1 ]]       && pkgs+=(sys-apps/eza)
     [[ "${APP_SELECTED[bat]}" -eq 1 ]]       && pkgs+=(sys-apps/bat)
@@ -708,10 +998,18 @@ setup_dotfiles_stow() {
     warn "Backed up conflicting pre-existing config files to $backup_dir"
   fi
 
-  if [[ -d "$DOTFILES_DIR/zsh" ]]; then
-    log "Linking 'zsh' package via GNU Stow..."
-    stow -R -v -d "$DOTFILES_DIR" -t "$HOME" zsh
-  fi
+  local pkg
+  for pkg in zsh btop kitty zathura; do
+    if [[ -d "$DOTFILES_DIR/$pkg" ]]; then
+      if [[ -e "$HOME/.config/$pkg" && ! -L "$HOME/.config/$pkg" ]]; then
+        mkdir -p "$backup_dir"
+        mv "$HOME/.config/$pkg" "$backup_dir/${pkg}_config"
+        warn "Backed up existing ~/.config/$pkg to $backup_dir/${pkg}_config"
+      fi
+      log "Linking '$pkg' package via GNU Stow..."
+      stow -R -v -d "$DOTFILES_DIR" -t "$HOME" "$pkg"
+    fi
+  done
 
   if [[ -d "$DOTFILES_DIR/nvim/.config/nvim" ]] && \
      find "$DOTFILES_DIR/nvim/.config/nvim" -mindepth 1 ! -name '.gitkeep' | grep -q .; then
@@ -719,6 +1017,21 @@ setup_dotfiles_stow() {
     stow -R -v -d "$DOTFILES_DIR" -t "$HOME" nvim
   else
     log "Skipping 'nvim' Stow link (scaffold only; add your PC config first)."
+  fi
+
+  if [[ -d "$DOTFILES_DIR/zen" ]]; then
+    local zen_prof
+    zen_prof="$(find "$HOME/.var/app/app.zen_browser.zen/.zen" "$HOME/.zen" -maxdepth 1 -type d -name "*Default*" 2>/dev/null | head -n 1 || true)"
+    if [[ -n "$zen_prof" ]]; then
+      log "Linking Zen profile files into $zen_prof..."
+      [[ -f "$DOTFILES_DIR/zen/user.js" ]] && ln -sf "$DOTFILES_DIR/zen/user.js" "$zen_prof/user.js"
+      [[ -f "$DOTFILES_DIR/zen/zen-themes.json" ]] && ln -sf "$DOTFILES_DIR/zen/zen-themes.json" "$zen_prof/zen-themes.json"
+    fi
+
+    if [[ -f "$DOTFILES_DIR/zen/policies.json" ]] && ! is_termux && [[ "$(uname -s)" == "Linux" ]]; then
+      $SUDO mkdir -p /etc/firefox/policies
+      $SUDO ln -sf "$DOTFILES_DIR/zen/policies.json" /etc/firefox/policies/policies.json
+    fi
   fi
 }
 
@@ -788,6 +1101,8 @@ EOF
 main() {
   choose_apps
   install_packages
+  ensure_flatpak || true
+  install_tailscale
   install_desktop_apps
   setup_cli_shims
   install_nerd_font
