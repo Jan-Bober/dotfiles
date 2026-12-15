@@ -34,6 +34,8 @@ APP_KEYS=(
   "btop"
   "kitty"
   "zathura"
+  "mpv"
+  "yt_dlp"
   "ffmpeg"
   "tailscale"
   "fastfetch"
@@ -70,6 +72,8 @@ declare -A APP_LABELS=(
   ["btop"]="btop / btop++ (System & GPU monitor)"
   ["kitty"]="Kitty (GPU-accelerated terminal)"
   ["zathura"]="Zathura (Minimalist vim-like PDF viewer)"
+  ["mpv"]="mpv (Minimalist hardware-accelerated media player)"
+  ["yt_dlp"]="yt-dlp (CLI video/audio downloader)"
   ["ffmpeg"]="ffmpeg (Audio/video media converter & tools)"
   ["tailscale"]="Tailscale (Mesh VPN & remote access)"
   ["fastfetch"]="fastfetch (Fast system info tool)"
@@ -107,6 +111,8 @@ declare -A APP_SELECTED=(
   ["btop"]=1
   ["kitty"]=1
   ["zathura"]=1
+  ["mpv"]=1
+  ["yt_dlp"]=1
   ["ffmpeg"]=1
   ["tailscale"]=1
   ["fastfetch"]=1
@@ -273,6 +279,15 @@ install_starship_fallback() {
   log "Installing Starship via official installer..."
   mkdir -p "$HOME/.local/bin"
   curl -fsSL https://starship.rs/install.sh | sh -s -- -y -b "$HOME/.local/bin"
+}
+
+install_yt_dlp_latest() {
+  [[ "${APP_SELECTED[yt_dlp]}" -eq 1 ]] || return 0
+  local bin_path="$HOME/.local/bin/yt-dlp"
+  mkdir -p "$HOME/.local/bin"
+  log "Installing latest yt-dlp binary to ~/.local/bin/yt-dlp..."
+  curl -fL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp" -o "$bin_path"
+  chmod a+rx "$bin_path"
 }
 
 install_eza_fallback() {
@@ -663,6 +678,8 @@ install_packages() {
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(htop)
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
+    [[ "${APP_SELECTED[mpv]}" -eq 1 ]]       && pkgs+=(mpv)
+    [[ "${APP_SELECTED[yt_dlp]}" -eq 1 ]]    && pkgs+=(yt-dlp)
     [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
@@ -695,6 +712,8 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(--cask kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
+    [[ "${APP_SELECTED[mpv]}" -eq 1 ]]       && pkgs+=(mpv)
+    [[ "${APP_SELECTED[yt_dlp]}" -eq 1 ]]    && pkgs+=(yt-dlp)
     [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
@@ -731,6 +750,8 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
+    [[ "${APP_SELECTED[mpv]}" -eq 1 ]]       && pkgs+=(mpv)
+    [[ "${APP_SELECTED[yt_dlp]}" -eq 1 ]]    && pkgs+=(yt-dlp)
     [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
@@ -759,6 +780,7 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-poppler)
+    [[ "${APP_SELECTED[mpv]}" -eq 1 ]]       && pkgs+=(mpv)
     [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -771,6 +793,8 @@ install_packages() {
     if [[ ${#pkgs[@]} -gt 0 ]]; then
       $SUDO apt-get install -y "${pkgs[@]}"
     fi
+
+    install_yt_dlp_latest
 
     if [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]]; then
       if apt-cache show fastfetch >/dev/null 2>&1; then
@@ -807,6 +831,8 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-poppler)
+    [[ "${APP_SELECTED[mpv]}" -eq 1 ]]       && pkgs+=(mpv)
+    [[ "${APP_SELECTED[yt_dlp]}" -eq 1 ]]    && pkgs+=(yt-dlp)
     [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
@@ -848,6 +874,8 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-plugin-pdf-mupdf)
+    [[ "${APP_SELECTED[mpv]}" -eq 1 ]]       && pkgs+=(mpv)
+    [[ "${APP_SELECTED[yt_dlp]}" -eq 1 ]]    && pkgs+=(yt-dlp)
     [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
@@ -876,6 +904,8 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
+    [[ "${APP_SELECTED[mpv]}" -eq 1 ]]       && pkgs+=(mpv)
+    [[ "${APP_SELECTED[yt_dlp]}" -eq 1 ]]    && pkgs+=(yt-dlp)
     [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
@@ -904,6 +934,8 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
+    [[ "${APP_SELECTED[mpv]}" -eq 1 ]]       && pkgs+=(mpv)
+    [[ "${APP_SELECTED[yt_dlp]}" -eq 1 ]]    && pkgs+=(yt-dlp)
     [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
@@ -931,6 +963,8 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(sys-process/btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(x11-terms/kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(app-text/zathura app-text/zathura-pdf-mupdf)
+    [[ "${APP_SELECTED[mpv]}" -eq 1 ]]       && pkgs+=(media-video/mpv)
+    [[ "${APP_SELECTED[yt_dlp]}" -eq 1 ]]    && pkgs+=(net-misc/yt-dlp)
     [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(media-video/ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(app-misc/fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(app-misc/neofetch)
@@ -1011,7 +1045,7 @@ setup_dotfiles_stow() {
   fi
 
   local pkg
-  for pkg in zsh btop kitty zathura; do
+  for pkg in zsh btop kitty zathura mpv; do
     if [[ -d "$DOTFILES_DIR/$pkg" ]]; then
       if [[ -e "$HOME/.config/$pkg" && ! -L "$HOME/.config/$pkg" ]]; then
         mkdir -p "$backup_dir"
@@ -1043,6 +1077,9 @@ setup_dotfiles_stow() {
     if [[ -f "$DOTFILES_DIR/zen/policies.json" ]] && ! is_termux && [[ "$(uname -s)" == "Linux" ]]; then
       $SUDO mkdir -p /etc/firefox/policies
       $SUDO ln -sf "$DOTFILES_DIR/zen/policies.json" /etc/firefox/policies/policies.json
+      if command -v flatpak >/dev/null 2>&1; then
+        flatpak override --user --filesystem=/etc/firefox/policies:ro app.zen_browser.zen >/dev/null 2>&1 || true
+      fi
     fi
   fi
 }
