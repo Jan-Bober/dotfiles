@@ -34,6 +34,7 @@ APP_KEYS=(
   "btop"
   "kitty"
   "zathura"
+  "ffmpeg"
   "tailscale"
   "fastfetch"
   "neofetch"
@@ -69,6 +70,7 @@ declare -A APP_LABELS=(
   ["btop"]="btop / btop++ (System & GPU monitor)"
   ["kitty"]="Kitty (GPU-accelerated terminal)"
   ["zathura"]="Zathura (Minimalist vim-like PDF viewer)"
+  ["ffmpeg"]="ffmpeg (Audio/video media converter & tools)"
   ["tailscale"]="Tailscale (Mesh VPN & remote access)"
   ["fastfetch"]="fastfetch (Fast system info tool)"
   ["neofetch"]="neofetch (Classic system info tool)"
@@ -105,6 +107,7 @@ declare -A APP_SELECTED=(
   ["btop"]=1
   ["kitty"]=1
   ["zathura"]=1
+  ["ffmpeg"]=1
   ["tailscale"]=1
   ["fastfetch"]=1
   ["neofetch"]=0
@@ -660,6 +663,7 @@ install_packages() {
     [[ "${APP_SELECTED[neovim]}" -eq 1 ]]    && pkgs+=(neovim)
     [[ "${APP_SELECTED[htop]}" -eq 1 ]]      && pkgs+=(htop)
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
+    [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -691,6 +695,7 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(--cask kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
+    [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -726,6 +731,7 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
+    [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -753,6 +759,7 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-poppler)
+    [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
     [[ "${APP_SELECTED[bat]}" -eq 1 ]]       && pkgs+=(bat)
@@ -800,6 +807,7 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-poppler)
+    [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -840,6 +848,7 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-plugin-pdf-mupdf)
+    [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -867,6 +876,7 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
+    [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -894,6 +904,7 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(zathura zathura-pdf-mupdf)
+    [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(fzf)
@@ -920,6 +931,7 @@ install_packages() {
     [[ "${APP_SELECTED[btop]}" -eq 1 ]]      && pkgs+=(sys-process/btop)
     [[ "${APP_SELECTED[kitty]}" -eq 1 ]]     && pkgs+=(x11-terms/kitty)
     [[ "${APP_SELECTED[zathura]}" -eq 1 ]]   && pkgs+=(app-text/zathura app-text/zathura-pdf-mupdf)
+    [[ "${APP_SELECTED[ffmpeg]}" -eq 1 ]]    && pkgs+=(media-video/ffmpeg)
     [[ "${APP_SELECTED[fastfetch]}" -eq 1 ]] && pkgs+=(app-misc/fastfetch)
     [[ "${APP_SELECTED[neofetch]}" -eq 1 ]]  && pkgs+=(app-misc/neofetch)
     [[ "${APP_SELECTED[fzf]}" -eq 1 ]]       && pkgs+=(app-shells/fzf)
