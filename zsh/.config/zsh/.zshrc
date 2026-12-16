@@ -95,6 +95,9 @@ fi
 # fzf configuration
 source "$ZDOTDIR/fzf.zsh"
 
+# Theme colors for fzf, kept in sync by the `theme` command
+source "$ZDOTDIR/theme.zsh"
+
 # Aliases
 source "$ZDOTDIR/aliases.zsh"
 

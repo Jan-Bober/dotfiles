@@ -1,0 +1,7 @@
+# theme-dest: ~/.config/example-app/colors.conf
+# Copy this to extra/<anything> WITHOUT the .disabled suffix. The first line says where the
+# output goes (it is not copied into the output). Every placeholder the other templates use works here too (see templates/kitty.conf).
+background = {{bg}}
+foreground = {{fg}}
+accent     = {{accent}}
+red        = {{red}}

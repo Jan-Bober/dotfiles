@@ -1,0 +1,39 @@
+system: "base16"
+name: "Gruvbox light, soft"
+author: "Dawid Kurek (dawikur@gmail.com), morhetz (https://github.com/morhetz/gruvbox)"
+variant: "light"
+palette:
+  base00: "#f2e5bc" # ----
+  base01: "#ebdbb2" # ---
+  base02: "#d5c4a1" # --
+  base03: "#bdae93" # -
+  base04: "#665c54" # +
+  base05: "#504945" # ++
+  base06: "#3c3836" # +++
+  base07: "#282828" # ++++
+  base08: "#9d0006" # red
+  base09: "#af3a03" # orange
+  base0A: "#b57614" # yellow
+  base0B: "#79740e" # green
+  base0C: "#427b58" # aqua/cyan
+  base0D: "#076678" # blue
+  base0E: "#8f3f71" # purple
+  base0F: "#d65d0e" # brown
+
+# --- local extensions (ignored by upstream tinted-theming tooling) ---------------
+# Classic gruvbox terminal palette: "normal" colors are the darker neutral shades,
+# which is what your kitty.conf and starship.toml used before this system existed.
+ansi1: "#cc241d"
+ansi2: "#98971a"
+ansi3: "#d79921"
+ansi4: "#458588"
+ansi5: "#b16286"
+ansi6: "#689d6a"
+ansi7: "#7c6f64"
+ansi8: "#928374"
+ansi15: "#3c3836"
+fg: "#3c3836"
+ansi_orange: "#d65d0e"
+# Use the dedicated gruvbox.nvim plugin for this scheme (others fall back to base16-nvim)
+nvim_colorscheme: "gruvbox"
+nvim_contrast: "soft"

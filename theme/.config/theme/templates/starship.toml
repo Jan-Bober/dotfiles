@@ -1,0 +1,12 @@
+# Palette fragment: `theme` appends this to your starship.toml and selects it.
+[palettes.theme]
+color_fg0 = '{{on_ansi}}'
+color_bg1 = '{{bg_alt}}'
+color_bg3 = '{{comment}}'
+color_blue = '{{ansi4}}'
+color_aqua = '{{ansi6}}'
+color_green = '{{ansi2}}'
+color_orange = '{{ansi_orange}}'
+color_purple = '{{ansi5}}'
+color_red = '{{ansi1}}'
+color_yellow = '{{ansi3}}'

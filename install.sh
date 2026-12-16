@@ -1018,7 +1018,7 @@ setup_dotfiles_stow() {
     git clone "$REPO_URL" "$DOTFILES_DIR"
   fi
 
-  mkdir -p "$HOME/.config/zsh" "$HOME/.config/nvim" "$HOME/.cache" "$HOME/.local/share" "$HOME/.local/state"
+  mkdir -p "$HOME/.config/zsh" "$HOME/.config/nvim" "$HOME/.cache" "$HOME/.local/bin" "$HOME/.local/share" "$HOME/.local/state"
 
   local backup_dir="$HOME/.dotfiles_backup_$(date +%Y%m%d_%H%M%S)"
   local backed_up=0
@@ -1032,7 +1032,8 @@ setup_dotfiles_stow() {
     "$HOME/.config/zsh/fzf.zsh" \
     "$HOME/.config/zsh/plugins.zsh" \
     "$HOME/.config/zsh/prompt.zsh" \
-    "$HOME/.config/zsh/starship.toml"; do
+    "$HOME/.config/zsh/starship.toml" \
+    "$HOME/.config/zsh/theme.zsh"; do
     if [[ -e "$target_file" && ! -L "$target_file" ]]; then
       mkdir -p "$backup_dir"
       mv "$target_file" "$backup_dir/"
@@ -1045,7 +1046,7 @@ setup_dotfiles_stow() {
   fi
 
   local pkg
-  for pkg in zsh btop kitty zathura mpv; do
+  for pkg in zsh btop kitty zathura mpv theme; do
     if [[ -d "$DOTFILES_DIR/$pkg" ]]; then
       if [[ -e "$HOME/.config/$pkg" && ! -L "$HOME/.config/$pkg" ]]; then
         mkdir -p "$backup_dir"
@@ -1081,6 +1082,14 @@ setup_dotfiles_stow() {
         flatpak override --user --filesystem=/etc/firefox/policies:ro app.zen_browser.zen >/dev/null 2>&1 || true
       fi
     fi
+  fi
+
+  # Start every app on the same scheme (kitty, btop, zathura, nvim, starship, fzf, GTK, Zen).
+  # Needs python3; `theme init` wires GTK/Zen once, `theme set` writes the generated colors.
+  if [[ -x "$HOME/.local/bin/theme" ]] && command -v python3 >/dev/null 2>&1; then
+    log "Applying default theme (gruvbox-dark-medium)..."
+    "$HOME/.local/bin/theme" init || warn "theme init failed; run 'theme doctor' later."
+    "$HOME/.local/bin/theme" set gruvbox-dark-medium --no-reload || warn "theme set failed; run 'theme doctor' later."
   fi
 }
 

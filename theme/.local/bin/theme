@@ -1,0 +1,667 @@
+#!/usr/bin/env python3
+"""theme - retheme your whole setup from one base16 scheme.
+
+    theme list                 list schemes (* = current)
+    theme set <scheme>         apply a scheme everywhere (substring match is fine)
+    theme toggle               flip dark <-> light (pairs in schemes/pairs)
+    theme pick                 fuzzy-pick a scheme with fzf
+    theme apply                re-render the current scheme (after editing templates)
+    theme init                 one-time wiring of GTK + Zen (files outside this repo)
+    theme doctor               show what is wired up and what is not
+    theme swatch <scheme>      print the palette
+
+Schemes are tinted-theming base16 YAML files in ~/.config/theme/schemes, so any scheme
+from https://github.com/tinted-theming/schemes (base16/) can simply be dropped in.
+Only the Python standard library is used.
+"""
+from __future__ import annotations
+
+import argparse
+import configparser
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Callable, NamedTuple, NoReturn
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local" / "state")
+
+THEME_DIR = CONFIG / "theme"
+SCHEMES = THEME_DIR / "schemes"
+TEMPLATES = THEME_DIR / "templates"
+EXTRA = TEMPLATES / "extra"
+HOOKS = THEME_DIR / "hooks.d"
+OUT = STATE / "theme"
+CURRENT = OUT / "current"
+
+# GTK3 theme name per variant. None = leave your GTK theme alone (recommended). Set these
+# (or THEME_GTK_DARK / THEME_GTK_LIGHT in the environment) only if GTK3 apps ignore the
+# generated colors, e.g. "Adwaita-dark" / "Adwaita".
+GTK_THEME = {"dark": os.environ.get("THEME_GTK_DARK"), "light": os.environ.get("THEME_GTK_LIGHT")}
+GTK_LIVE_RELOAD = True  # briefly bounce gtk-theme so already-open GTK apps repaint
+
+# btop can re-read its theme on SIGUSR2, but: btop <= 1.3.1 has no handler and is KILLED by the
+# signal (Ubuntu 24.04 ships 1.3.0), and even newer versions exited intermittently when tested.
+# So hot reload is opt-in (THEME_BTOP_RELOAD=1); by default btop picks the theme up on next start.
+BTOP_HOT_RELOAD = os.environ.get("THEME_BTOP_RELOAD") == "1"
+BTOP_MIN_RELOAD = (1, 3, 2)
+
+ZEN_IMPORT_CHROME = '@import "zen-theme-chrome.css";'
+ZEN_IMPORT_CONTENT = '@import "zen-theme-content.css";'
+ZEN_PREF = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
+GTK_IMPORT = '@import url("theme-colors.css");'
+
+
+def die(msg: str) -> NoReturn:
+    print(f"theme: {msg}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+# --------------------------------------------------------------------------- schemes
+
+ALIASES = {
+    "bg": "base00", "bg_alt": "base01", "bg_sel": "base02", "comment": "base03",
+    "fg_dim": "base04", "fg": "base05", "fg_bright": "base06",
+    "red": "base08", "orange": "base09", "yellow": "base0A", "green": "base0B",
+    "cyan": "base0C", "blue": "base0D", "purple": "base0E", "brown": "base0F",
+    "accent": "base0D",
+}
+# base16-shell convention for the 16 ANSI colors
+ANSI_SOURCES = ["base00", "base08", "base0B", "base0A", "base0D", "base0E", "base0C", "base05",
+                "base03", "base08", "base0B", "base0A", "base0D", "base0E", "base0C", "base07"]
+
+
+def _clean(value: str) -> str:
+    value = value.strip()
+    if value and value[0] in "\"'":
+        end = value.find(value[0], 1)
+        return value[1:end] if end > 0 else value[1:]
+    return re.split(r"\s+#", value, maxsplit=1)[0].strip()
+
+
+def _hex(value: str, where: str) -> str:
+    h = value.strip().lstrip("#").lower()
+    if not re.fullmatch(r"[0-9a-f]{6}", h):
+        die(f"{where}: not a 6-digit hex color: {value!r}")
+    return h
+
+
+def _parse_yaml(path: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Tiny parser for the flat tinted-theming scheme format (no PyYAML needed)."""
+    meta: dict[str, str] = {}
+    palette: dict[str, str] = {}
+    in_palette = False
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        m = re.match(r"^(\s*)([A-Za-z0-9_-]+):\s*(.*)$", raw)
+        if not m:
+            continue
+        indent, key, value = m.groups()
+        value = _clean(value)
+        if not indent:
+            in_palette = key == "palette" and value == ""
+            if not in_palette:
+                meta[key] = value
+        elif in_palette:
+            palette[key[:4].lower() + key[4:].upper()] = value  # base0a -> base0A
+    return meta, palette
+
+
+def _luminance(h: str) -> float:
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+class Scheme:
+    def __init__(self, path: Path):
+        self.path = path
+        self.slug = path.stem
+        meta, palette = _parse_yaml(path)
+        base = {k: _hex(v, f"{path.name}:{k}") for k, v in palette.items() if k.startswith("base")}
+        missing = [f"base{i:02X}" for i in range(16) if f"base{i:02X}" not in base]
+        if missing:
+            die(f"{path.name}: palette is missing {', '.join(missing)}")
+
+        self.name = meta.pop("name", self.slug)
+        self.author = meta.pop("author", "")
+        self.variant = meta.pop("variant", "") or ("dark" if _luminance(base["base00"]) < 0.5 else "light")
+        self.dark = self.variant == "dark"
+
+        colors = dict(base)
+        for i, src in enumerate(ANSI_SOURCES):
+            colors[f"ansi{i}"] = base[src]
+        colors["ansi_orange"] = base["base09"]
+        for alias, src in ALIASES.items():
+            colors[alias] = base[src]
+        # text color for the (darker, "neutral") ANSI colors used as powerline segment backgrounds
+        colors["on_ansi"] = base["base07"] if self.dark else base["base00"]
+
+        # Any scheme-file key that names a derived color overrides it; the rest are extras.
+        self.extras: dict[str, str] = {}
+        for key, value in meta.items():
+            if key in colors and key != "system":
+                colors[key] = _hex(value, f"{path.name}:{key}")
+            else:
+                self.extras[key] = value
+        self.colors = colors
+        self.base = base
+
+    def vars(self) -> dict[str, str]:
+        v: dict[str, str] = {}
+        for key, h in self.colors.items():
+            v[key] = "#" + h
+            v[key + ".hex"] = h
+            v[key + ".rgb"] = ", ".join(str(int(h[i:i + 2], 16)) for i in (0, 2, 4))
+        v.update(
+            name=self.name, slug=self.slug, author=self.author, variant=self.variant,
+            is_dark=str(self.dark).lower(),
+            shade="rgba(0, 0, 0, 0.36)" if self.dark else "rgba(0, 0, 0, 0.07)",
+        )
+        return v
+
+
+def scheme_paths() -> dict[str, Path]:
+    return {p.stem: p for p in sorted(SCHEMES.glob("*.y*ml"))}
+
+
+def resolve(name: str) -> Scheme:
+    paths = scheme_paths()
+    if not paths:
+        die(f"no schemes found in {SCHEMES} (did you stow the 'theme' package?)")
+    if name in paths:
+        return Scheme(paths[name])
+    hits = [k for k in paths if name in k]
+    if len(hits) == 1:
+        return Scheme(paths[hits[0]])
+    if not hits:
+        die(f"no scheme matches {name!r}. See: theme list")
+    die(f"{name!r} is ambiguous: {', '.join(hits)}")
+
+
+def current_slug() -> str | None:
+    try:
+        return CURRENT.read_text().strip() or None
+    except OSError:
+        return None
+
+
+# --------------------------------------------------------------------------- rendering
+
+PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z0-9_.]+)\s*\}\}")
+
+
+def render(text: str, variables: dict[str, str], origin: str) -> str:
+    def sub(m: re.Match) -> str:
+        key = m.group(1)
+        if key not in variables:
+            die(f"{origin}: unknown placeholder '{{{{{key}}}}}'")
+        return variables[key]
+
+    return PLACEHOLDER.sub(sub, text)
+
+
+def atomic_write(path: Path, text: str) -> bool:
+    """Write atomically (watchers see a rename). Returns True when content changed."""
+    if path.is_symlink():
+        path = path.resolve()
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return False
+    except (FileNotFoundError, UnicodeDecodeError):
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    return True
+
+
+# --------------------------------------------------------------------------- app detection
+
+def have(binary: str, *config_dirs: str) -> bool:
+    return bool(shutil.which(binary)) or any((CONFIG / d).exists() for d in config_dirs)
+
+
+def zen_profile() -> Path | None:
+    env = os.environ.get("THEME_ZEN_PROFILE")
+    if env:
+        p = Path(env).expanduser()
+        return p if p.is_dir() else None
+    roots = [HOME / ".zen", HOME / ".var/app/app.zen_browser.zen/.zen", HOME / "Library/Application Support/zen"]
+    for root in roots:
+        ini = root / "profiles.ini"
+        if not ini.is_file():
+            continue
+        cp = configparser.RawConfigParser()
+        cp.optionxform = str  # keep key case
+        try:
+            cp.read(ini, encoding="utf-8")
+        except configparser.Error:
+            continue
+        for sec in cp.sections():  # the install-specific default is what the browser really uses
+            if sec.startswith("Install") and cp.has_option(sec, "Default"):
+                cand = root / cp.get(sec, "Default")
+                if cand.is_dir():
+                    return cand
+        profiles = [s for s in cp.sections() if s.startswith("Profile")]
+        profiles.sort(key=lambda s: cp.get(s, "Default", fallback="0") != "1")
+        for sec in profiles:
+            raw = cp.get(sec, "Path", fallback="")
+            cand = root / raw if cp.get(sec, "IsRelative", fallback="1") == "1" else Path(raw)
+            if raw and cand.is_dir():
+                return cand
+    return None
+
+
+# --------------------------------------------------------------------------- outputs
+
+class Output(NamedTuple):
+    app: str
+    path: Path
+    text: str
+
+
+def nvim_json(s: Scheme) -> str:
+    colorscheme = s.extras.get("nvim_colorscheme") or None
+    return json.dumps(
+        {
+            "name": s.name, "slug": s.slug, "variant": s.variant,
+            "colorscheme": colorscheme,
+            "contrast": s.extras.get("nvim_contrast", ""),
+            "palette": {k: "#" + h for k, h in s.base.items()},
+        },
+        indent=2,
+    ) + "\n"
+
+
+def starship_toml(variables: dict[str, str], origin: str) -> str:
+    base_path = Path(os.environ.get("ZDOTDIR") or CONFIG / "zsh") / "starship.toml"
+    try:
+        base = base_path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    base = re.sub(r"(?m)^palette\s*=.*\n", "", base)  # drop the static palette selection
+    palette = render((TEMPLATES / "starship.toml").read_text(encoding="utf-8"), variables, origin)
+    return f'palette = "theme"\n{base.rstrip()}\n\n{palette}'
+
+
+def build_outputs(s: Scheme, only: set[str] | None) -> tuple[list[Output], list[str]]:
+    v = s.vars()
+    outs: list[Output] = []
+    skipped: list[str] = []
+
+    def tpl(name: str) -> str:
+        p = TEMPLATES / name
+        if not p.is_file():
+            die(f"missing template {p}")
+        return render(p.read_text(encoding="utf-8"), v, f"templates/{name}")
+
+    def add(app: str, present: bool, path: Path, make: Callable[[], str]) -> None:
+        if only and app not in only:
+            return
+        if not present:
+            if app not in skipped:
+                skipped.append(app)
+            return
+        text = make()
+        if text:
+            outs.append(Output(app, path, text))
+
+    add("kitty", have("kitty", "kitty"), CONFIG / "kitty/current-theme.conf", lambda: tpl("kitty.conf"))
+    add("btop", have("btop", "btop"), CONFIG / "btop/themes/current.theme", lambda: tpl("btop.theme"))
+    add("zathura", have("zathura", "zathura"), CONFIG / "zathura/current-theme", lambda: tpl("zathura.conf"))
+    add("nvim", have("nvim", "nvim"), OUT / "nvim.json", lambda: nvim_json(s))
+    add("fzf", True, OUT / "fzf.sh", lambda: tpl("fzf.sh"))
+    add("starship", have("starship"), OUT / "starship.toml", lambda: starship_toml(v, "templates/starship.toml"))
+    gtk_present = have("gsettings", "gtk-3.0", "gtk-4.0")
+    add("gtk", gtk_present, CONFIG / "gtk-3.0/theme-colors.css", lambda: tpl("gtk3.css"))
+    if gtk_present and (not only or "gtk" in only):
+        outs.append(Output("gtk", CONFIG / "gtk-4.0/theme-colors.css", tpl("gtk4.css")))
+    zen = zen_profile()
+    add("zen", zen is not None, (zen or HOME) / "chrome/zen-theme-chrome.css", lambda: tpl("zen-chrome.css"))
+    if zen and (not only or "zen" in only):
+        outs.append(Output("zen", zen / "chrome/zen-theme-content.css", tpl("zen-content.css")))
+
+    # user-defined templates: templates/extra/*, first line: "<comment> theme-dest: ~/path/to/output"
+    if EXTRA.is_dir() and (not only or "extra" in only):
+        for p in sorted(EXTRA.iterdir()):
+            if not p.is_file() or p.suffix == ".disabled":
+                continue
+            lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+            m = re.search(r"theme-dest:\s*(\S.*?)\s*$", lines[0]) if lines else None
+            if not m:
+                print(f"  ! extra     {p.name}: first line needs 'theme-dest: <path>', skipped")
+                continue
+            dest = Path(os.path.expandvars(m.group(1))).expanduser()
+            outs.append(Output("extra", dest, render("".join(lines[1:]), v, f"templates/extra/{p.name}")))
+    return outs, skipped
+
+
+# --------------------------------------------------------------------------- reloaders
+
+def run(*cmd: str, timeout: int = 5) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 127, "", str(exc))
+
+
+def running(name: str) -> bool:
+    return shutil.which("pgrep") is not None and run("pgrep", "-x", name).returncode == 0
+
+
+def rl_kitty(s: Scheme, changed: bool) -> str:
+    if running("kitty") and run("pkill", "-USR1", "-x", "kitty").returncode == 0:
+        return "reloaded in all windows"
+    return "applies to new windows"
+
+
+def rl_btop(s: Scheme, changed: bool) -> str:
+    if not running("btop"):
+        return "applies on next start"
+    if not BTOP_HOT_RELOAD:
+        return "applies on next btop start (hot reload is opt-in: THEME_BTOP_RELOAD=1)"
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", run("btop", "--version").stdout)
+    if m and tuple(int(x) for x in m.groups()) >= BTOP_MIN_RELOAD:
+        run("pkill", "-USR2", "-x", "btop")
+        return "reloaded"
+    return "restart btop (this version would be killed by a reload signal)"
+
+
+def _gs(*args: str) -> str:
+    r = run("gsettings", *args)
+    return r.stdout.strip().strip("'") if r.returncode == 0 else ""
+
+
+def rl_gtk(s: Scheme, changed: bool) -> str:
+    if not shutil.which("gsettings"):
+        return "css written (no gsettings; set your GTK theme manually)"
+    schema = "org.gnome.desktop.interface"
+    want = "prefer-dark" if s.dark else "prefer-light"
+    flipped = _gs("get", schema, "color-scheme") != want
+    if run("gsettings", "set", schema, "color-scheme", want).returncode != 0:
+        return "css written, but gsettings failed (no session bus?)"
+    target = GTK_THEME.get(s.variant) or _gs("get", schema, "gtk-theme") or "Adwaita"
+    if GTK_LIVE_RELOAD and (changed or flipped):
+        run("gsettings", "set", schema, "gtk-theme", "HighContrast")
+        time.sleep(0.25)
+    run("gsettings", "set", schema, "gtk-theme", target)
+    return f"{want}; open apps repaint, others on next launch"
+
+
+RELOADERS: dict[str, Callable[[Scheme, bool], str]] = {"kitty": rl_kitty, "btop": rl_btop, "gtk": rl_gtk}
+PASSIVE = {
+    "nvim": "live (file watcher, all instances)",
+    "starship": "next prompt",
+    "fzf": "next prompt in running shells",
+    "zathura": "new windows (open ones keep the old colors)",
+    "zen": "restart Zen to apply",
+    "extra": "written (use hooks.d to reload)",
+}
+
+
+def run_hooks(s: Scheme) -> None:
+    if not HOOKS.is_dir():
+        return
+    env = dict(os.environ, THEME_NAME=s.name, THEME_SLUG=s.slug, THEME_VARIANT=s.variant)
+    env.update({f"THEME_{k.upper()}": "#" + h for k, h in s.colors.items()})
+    for hook in sorted(HOOKS.iterdir()):
+        if hook.is_file() and os.access(hook, os.X_OK):
+            r = subprocess.run([str(hook)], env=env, capture_output=True, text=True)
+            print(f"  {'✓' if r.returncode == 0 else '!'} hook      {hook.name}" +
+                  ("" if r.returncode == 0 else f" exited {r.returncode}: {r.stderr.strip()[:120]}"))
+
+
+# --------------------------------------------------------------------------- init / doctor
+
+def _prepend_line(path: Path, line: str) -> str:
+    if path.is_symlink():
+        return "is a symlink (probably into a repo) - add it there yourself"
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    if line in text:
+        return "ok"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(line + "\n" + text, encoding="utf-8")  # @import must be the first rule
+    return "added"
+
+
+def _append_line(path: Path, line: str) -> str:
+    if path.is_symlink():
+        return "is a symlink (probably into a repo) - add it there yourself"
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    if line in text:
+        return "ok"
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(("" if text.endswith("\n") or not text else "\n") + line + "\n")
+    return "added"
+
+
+def wiring() -> list[tuple[Path, str, str]]:
+    """(file, line, mode) for everything `init` manages outside the repo."""
+    items = [
+        (CONFIG / "gtk-3.0/gtk.css", GTK_IMPORT, "prepend"),
+        (CONFIG / "gtk-4.0/gtk.css", GTK_IMPORT, "prepend"),
+    ]
+    z = zen_profile()
+    if z:
+        items += [
+            (z / "chrome/userChrome.css", ZEN_IMPORT_CHROME, "prepend"),
+            (z / "chrome/userContent.css", ZEN_IMPORT_CONTENT, "prepend"),
+            (z / "user.js", ZEN_PREF, "append"),
+        ]
+    return items
+
+
+def _present(path: Path, line: str) -> bool:
+    try:
+        return line in path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
+def unwired() -> list[tuple[Path, str]]:
+    gtk_ok = have("gsettings", "gtk-3.0", "gtk-4.0")
+    return [(p, ln) for p, ln, _m in wiring()
+            if (gtk_ok or not p.parent.name.startswith("gtk-")) and not _present(p, ln)]
+
+
+def cmd_init(_: argparse.Namespace) -> None:
+    items = wiring()
+    for path, line, mode in items:
+        if path.parent.name.startswith("gtk-") and not have("gsettings", "gtk-3.0", "gtk-4.0"):
+            continue
+        result = (_prepend_line if mode == "prepend" else _append_line)(path, line)
+        print(f"  {'✓' if result in ('ok', 'added') else '!'} {str(path).replace(str(HOME), '~'):<58} {result}")
+    if zen_profile() is None:
+        print("  · zen       no Zen profile found (set THEME_ZEN_PROFILE=/path/to/profile if it is somewhere unusual)")
+    print("Done. `theme set <scheme>` will now keep GTK and Zen in sync.")
+
+
+def cmd_doctor(_: argparse.Namespace) -> None:
+    def grep(path: Path, pattern: str) -> bool:
+        try:
+            return re.search(pattern, path.read_text(encoding="utf-8"), re.M) is not None
+        except OSError:
+            return False
+
+    rows: list[tuple[str, bool, str]] = []
+    rows.append(("schemes", bool(scheme_paths()), f"{len(scheme_paths())} in {SCHEMES}"))
+    rows.append(("current", current_slug() is not None, current_slug() or "none yet - run: theme set <scheme>"))
+    rows.append(("kitty", grep(CONFIG / "kitty/kitty.conf", r"^\s*include\s+current-theme\.conf"),
+                 "kitty.conf must contain: include current-theme.conf"))
+    rows.append(("btop", grep(CONFIG / "btop/btop.conf", r'^\s*color_theme\s*=\s*"current"'),
+                 'btop.conf must contain: color_theme = "current"'))
+    rows.append(("zathura", grep(CONFIG / "zathura/zathurarc", r"^\s*include\s+current-theme"),
+                 "zathurarc must contain: include current-theme"))
+    rows.append(("nvim", (CONFIG / "nvim/lua/rc/theme.lua").is_file(), "lua/rc/theme.lua missing"))
+    zdot = Path(os.environ.get("ZDOTDIR") or CONFIG / "zsh")
+    rows.append(("zsh/fzf", grep(zdot / ".zshrc", r"theme\.zsh"), ".zshrc must source theme.zsh"))
+    rows.append(("starship", grep(zdot / ".zshenv", r"theme/starship\.toml"), ".zshenv must point STARSHIP_CONFIG at the generated file"))
+    for path, line, _mode in wiring():
+        rows.append((str(path).replace(str(HOME), "~"), _present(path, line),
+                     f"symlink - add this line yourself: {line}" if path.is_symlink() else "run: theme init"))
+    ok_all = True
+    for label, ok, detail in rows:
+        ok_all &= ok
+        print(f"  {'✓' if ok else '✗'} {label:<42} {detail if (not ok or label in ('schemes', 'current')) else ''}")
+    for tool in ("gsettings", "fzf", "pkill", "pgrep"):
+        print(f"  {'✓' if shutil.which(tool) else '·'} {tool}")
+    print("All wired." if ok_all else "Some things are not wired up yet (see ✗).")
+
+
+# --------------------------------------------------------------------------- commands
+
+def apply_scheme(s: Scheme, *, reload: bool = True, only: set[str] | None = None, force: bool = False) -> None:
+    outs, skipped = build_outputs(s, only)
+    OUT.mkdir(parents=True, exist_ok=True)
+    changed: dict[str, bool] = {}
+    for o in outs:
+        changed[o.app] = atomic_write(o.path, o.text) or changed.get(o.app, False)
+    if not only:
+        atomic_write(CURRENT, s.slug + "\n")
+    print(f"{s.name} ({s.variant})")
+    for app, did in changed.items():
+        if app in RELOADERS:
+            note = RELOADERS[app](s, did or force) if reload else "written (reload skipped)"
+        else:
+            note = PASSIVE.get(app, "written")
+        print(f"  {'✓' if did or force else '='} {app:<9} {note}")
+    if skipped:
+        print(f"  · skipped  {', '.join(skipped)} (not installed)")
+    if reload and not only:
+        run_hooks(s)
+    todo = unwired()
+    if any(not p.is_symlink() for p, _ in todo):
+        print("  hint: run `theme init` once to wire GTK/Zen into your configs")
+    for p, line in todo:
+        if p.is_symlink():
+            print(f"  hint: add this line to {str(p).replace(str(HOME), '~')} (it is a symlink): {line}")
+
+
+def cmd_set(a: argparse.Namespace) -> None:
+    only = set(a.only.split(",")) if a.only else None
+    apply_scheme(resolve(a.scheme), reload=not a.no_reload, only=only, force=a.force)
+
+
+def cmd_apply(a: argparse.Namespace) -> None:
+    slug = current_slug()
+    if not slug:
+        die("no current scheme; run: theme set <scheme>")
+    apply_scheme(resolve(slug), reload=not a.no_reload, force=True)
+
+
+def counterpart(s: Scheme) -> Scheme:
+    paths = scheme_paths()
+    pairs_file = SCHEMES / "pairs"
+    if pairs_file.is_file():
+        for line in pairs_file.read_text(encoding="utf-8").splitlines():
+            parts = line.split("#")[0].split()
+            if len(parts) == 2 and s.slug in parts:
+                other = parts[1] if parts[0] == s.slug else parts[0]
+                if other in paths:
+                    return Scheme(paths[other])
+    swapped = re.sub("dark|light", lambda m: "light" if m.group() == "dark" else "dark", s.slug)
+    if swapped != s.slug and swapped in paths:
+        return Scheme(paths[swapped])
+    for slug, p in paths.items():
+        cand = Scheme(p)
+        if cand.variant != s.variant:
+            return cand
+    die("no scheme of the opposite variant found")
+
+
+def cmd_toggle(a: argparse.Namespace) -> None:
+    slug = current_slug()
+    if not slug:
+        die("no current scheme; run: theme set <scheme>")
+    apply_scheme(counterpart(resolve(slug)), reload=not a.no_reload)
+
+
+def cmd_list(_: argparse.Namespace) -> None:
+    cur = current_slug()
+    for slug, p in scheme_paths().items():
+        s = Scheme(p)
+        print(f"{'*' if slug == cur else ' '} {slug:<28} {s.variant:<6} {s.name}")
+
+
+def cmd_current(_: argparse.Namespace) -> None:
+    print(current_slug() or "none")
+
+
+def cmd_swatch(a: argparse.Namespace) -> None:
+    s = resolve(a.scheme)
+    print(f"{s.name} ({s.variant})\n")
+    for row in (range(0, 8), range(8, 16)):
+        for i in row:
+            h = s.base[f"base{i:02X}"]
+            r, g, b = (int(h[j:j + 2], 16) for j in (0, 2, 4))
+            print(f"\x1b[48;2;{r};{g};{b}m    \x1b[0m", end="")
+        print()
+        for i in row:
+            print(f" {i:02X}  ", end="")
+        print("\n")
+
+
+def cmd_pick(a: argparse.Namespace) -> None:
+    if not shutil.which("fzf"):
+        die("fzf not installed; use `theme list` and `theme set <name>`")
+    lines = "\n".join(f"{slug}\t{Scheme(p).variant}" for slug, p in scheme_paths().items())
+    me = os.path.abspath(sys.argv[0])
+    r = subprocess.run(
+        ["fzf", "--prompt=theme> ", "--delimiter=\t", "--with-nth=1,2", "--height=60%", "--border=rounded",
+         "--preview", f"{me} swatch {{1}}", "--preview-window=right:35%"],
+        input=lines, text=True, stdout=subprocess.PIPE,
+    )
+    if r.returncode == 0 and r.stdout.strip():
+        apply_scheme(resolve(r.stdout.split("\t")[0].strip()), reload=not a.no_reload)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="theme", description="Retheme everything from one base16 scheme.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("set", help="apply a scheme")
+    p.add_argument("scheme")
+    p.add_argument("--no-reload", action="store_true", help="write files only, do not poke running apps")
+    p.add_argument("--only", help="comma list: kitty,btop,nvim,zathura,fzf,starship,gtk,zen,extra")
+    p.add_argument("--force", action="store_true", help="reload even if nothing changed")
+    p.set_defaults(fn=cmd_set)
+
+    for name, fn, help_ in (("apply", cmd_apply, "re-render the current scheme"),
+                            ("toggle", cmd_toggle, "switch between dark and light"),
+                            ("pick", cmd_pick, "choose a scheme with fzf")):
+        p = sub.add_parser(name, help=help_)
+        p.add_argument("--no-reload", action="store_true")
+        p.set_defaults(fn=fn)
+
+    for name, fn, help_ in (("list", cmd_list, "list schemes"), ("current", cmd_current, "print current scheme"),
+                            ("init", cmd_init, "wire GTK/Zen (one-time)"), ("doctor", cmd_doctor, "check wiring")):
+        sub.add_parser(name, help=help_).set_defaults(fn=fn)
+
+    p = sub.add_parser("swatch", help="show a scheme's palette")
+    p.add_argument("scheme")
+    p.set_defaults(fn=cmd_swatch)
+
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except BrokenPipeError:
+        pass
